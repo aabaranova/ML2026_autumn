@@ -1,0 +1,9 @@
+.venv/
+venv/
+pizza-project/data/
+pizza-project/models/*.pth
+pizza-project/models/*.onnx
+__pycache__/
+.ipynb_checkpoints/
+.DS_Store
+.pytest_cache/
