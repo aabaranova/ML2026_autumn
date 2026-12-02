@@ -4,22 +4,28 @@ import torch.nn as nn
 from torchvision import transforms
 from PIL import Image
 import timm
+import os
 
 # 1. Настройки страницы
 st.set_page_config(page_title="Pizza Classifier", page_icon="🍕")
 st.title("🍕 Определение типа пиццы")
 st.write("Загрузите фотографию пиццы, и нейросеть определит её тип.")
 
-# 2. Названия классов (в том порядке, в котором их видела нейросеть при обучении)
-class_names = ["hawaiian", "margherita", "meat", "pepperoni", "cheese", "bbq"]
+# 2. Названия классов (СТРОГО ПО АЛФАВИТУ, как их видит PyTorch)
+class_names = ['bbq', 'cheese', 'hawaiian', 'margherita', 'meat', 'pepperoni']
 
 # 3. Загрузка модели (кэшируем, чтобы не загружать при каждом клике)
 @st.cache_resource
 def load_model():
     # Создаем архитектуру
     model = timm.create_model('resnet50', pretrained=False, num_classes=6)
+    
+    # Надежный путь к файлу (относительно самого app.py)
+    current_dir = os.path.dirname(os.path.abspath(__file__))
+    model_path = os.path.join(current_dir, "..", "models", "resnet50_pizza_finetuned.pth")
+    
     # Загружаем наши веса
-    model.load_state_dict(torch.load('../models/resnet50_pizza_finetuned.pth', map_location=torch.device('cpu')))
+    model.load_state_dict(torch.load(model_path, map_location=torch.device('cpu')))
     model.eval()
     return model
 
