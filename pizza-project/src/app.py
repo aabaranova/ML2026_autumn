@@ -44,7 +44,7 @@ uploaded_file = st.file_uploader("Выберите фото пиццы...", type
 if uploaded_file is not None:
     # Показываем картинку
     image = Image.open(uploaded_file).convert("RGB")
-    st.image(image, caption='Загруженное фото', use_column_width=True)
+    st.image(image, caption='Загруженное фото', use_container_width=True)
     
     st.write("Анализирую...")
     
