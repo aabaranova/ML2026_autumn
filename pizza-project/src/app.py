@@ -22,7 +22,7 @@ def load_model():
     
     # Надежный путь к файлу (относительно самого app.py)
     current_dir = os.path.dirname(os.path.abspath(__file__))
-    model_path = os.path.join(current_dir, "..", "models", "resnet50_pizza_finetuned.pth")
+    model_path = os.path.join(current_dir, "..", "models", "resnet50_pizza_final.pth")
     
     # Загружаем наши веса
     model.load_state_dict(torch.load(model_path, map_location=torch.device('cpu')))
