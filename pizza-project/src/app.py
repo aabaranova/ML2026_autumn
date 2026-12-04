@@ -337,7 +337,7 @@ if st.session_state.selected_image is not None:
             # Если модель видит мусор, энергия обычно ближе к 0 или положительная.
             # Если пиццу — энергия сильно отрицательная (например, -7.5).
             # Если порог -3.0 пропускает котов, сделайте его строже (например, -5.0).
-            ENERGY_THRESHOLD = -3.0 
+            ENERGY_THRESHOLD = -1.2 
             
             energy = st.session_state.energy_score
             
