@@ -12,7 +12,7 @@ st.set_page_config(
     layout="wide",
 )
 
-# 2. Тёмно-тёплый «кухонный» стиль + принудительный светлый текст для любой темы браузера
+# 2. Тёмно-тёплый «кухонный» стиль (включая кнопки и загрузчик файлов)
 st.markdown(
     """
     <style>
@@ -32,6 +32,30 @@ st.markdown(
 
     .stMarkdown, .stText, p, span, label, h1, h2, h3 {
         color: #F6DFC8 !important;
+    }
+
+    /* Тёмный фон для обычных кнопок (Быстрые примеры) */
+    div.stButton > button:not([kind="primary"]) {
+        background-color: #2A211C !important;
+        border: 1px solid #4E3D33 !important;
+        color: #F6DFC8 !important;
+        border-radius: 10px;
+    }
+    div.stButton > button:not([kind="primary"]):hover {
+        background-color: #3A2D26 !important;
+        border-color: #E6A23C !important;
+    }
+
+    /* Тёмный фон для поля загрузки файлов */
+    [data-testid="stFileUploaderDropzone"] {
+        background-color: #261E19 !important;
+        border: 1.5px dashed #5C493E !important;
+        color: #F6DFC8 !important;
+    }
+    [data-testid="stFileUploaderDropzone"] button {
+        background-color: #382B24 !important;
+        color: #F6DFC8 !important;
+        border: 1px solid #5C493E !important;
     }
 
     .pizza-hero {
@@ -109,11 +133,8 @@ CLASS_HINTS = {
 }
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-ONNX_PATH = PROJECT_ROOT / "models" / "resnet50_pizza.onnx"
-ONNX_DATA_PATH = PROJECT_ROOT / "models" / "resnet50_pizza.onnx.data"
-
+ONNX_PATH = PROJECT_ROOT / "models" / "resnet50_pizza_single.onnx"
 ONNX_URL = "https://github.com"
-ONNX_DATA_URL = "https://github.com"
 MINI_DATASET_DIR = PROJECT_ROOT / "data" / "mini_dataset"
 
 
@@ -121,19 +142,23 @@ def download_file(url: str, dest: Path):
     headers = {"User-Agent": "Mozilla/5.0"}
     response = requests.get(url, headers=headers, stream=True, timeout=60)
     response.raise_for_status()
-    with open(dest, "wb") as f:
+    tmp_dest = dest.with_suffix(".tmp")
+    with open(tmp_dest, "wb") as f:
         for chunk in response.iter_content(chunk_size=8192):
             f.write(chunk)
+    tmp_dest.replace(dest)
 
 
 # 4. Загрузка ONNX модели
 @st.cache_resource
 def load_model():
     ONNX_PATH.parent.mkdir(parents=True, exist_ok=True)
-    if not ONNX_PATH.exists() or not ONNX_DATA_PATH.exists():
-        with st.spinner("Загружаем модель ONNX с GitHub..."):
+    if ONNX_PATH.exists() and ONNX_PATH.stat().st_size < 50_000_000:
+        ONNX_PATH.unlink()
+
+    if not ONNX_PATH.exists():
+        with st.spinner("Загружаем модель ONNX с GitHub (~90 МБ)..."):
             download_file(ONNX_URL, ONNX_PATH)
-            download_file(ONNX_DATA_URL, ONNX_DATA_PATH)
 
     session = ort.InferenceSession(str(ONNX_PATH), providers=["CPUExecutionProvider"])
     return session
@@ -145,8 +170,8 @@ def preprocess_image(image: Image.Image) -> np.ndarray:
     mean = np.array([0.485, 0.456, 0.406], dtype=np.float32)
     std = np.array([0.229, 0.224, 0.225], dtype=np.float32)
     arr = (arr - mean) / std
-    arr = np.transpose(arr, (2, 0, 1))  # HWC -> CHW
-    return np.expand_dims(arr, axis=0)  # NCHW
+    arr = np.transpose(arr, (2, 0, 1))
+    return np.expand_dims(arr, axis=0)
 
 
 def find_sample_images(limit: int = 3) -> list[tuple[str, Path]]:
@@ -177,7 +202,6 @@ def predict_top3(session: ort.InferenceSession, image: Image.Image) -> list[tupl
     input_name = session.get_inputs()[0].name
     logits = session.run(None, {input_name: input_tensor})[0][0]
 
-    # Softmax через numpy
     exp_logits = np.exp(logits - np.max(logits))
     probabilities = exp_logits / np.sum(exp_logits)
 
@@ -294,9 +318,4 @@ if st.session_state.selected_image is not None:
                     <div class="{card_cls}">
                         <strong>{rank}. {pretty_name}</strong> — <span>{percent:.1f}%</span>
                     </div>
-                    """,
-                    unsafe_allow_html=True,
-                )
-                st.progress(min(max(prob, 0.0), 1.0))
-        else:
-            st.info("Нажмите **«РАСПОЗНАТЬ»**, чтобы получить топ-3 класса.")
+                    """
