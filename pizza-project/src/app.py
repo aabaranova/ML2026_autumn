@@ -1,10 +1,9 @@
 import requests
 from pathlib import Path
+import numpy as np
+import onnxruntime as ort
 from PIL import Image
 import streamlit as st
-import timm
-import torch
-from torchvision import transforms
 
 # 1. Настройки страницы
 st.set_page_config(
@@ -13,16 +12,26 @@ st.set_page_config(
     layout="wide",
 )
 
-# 2. Тёмно-тёплый «кухонный» стиль и супер-крупная цитата курсивом
+# 2. Тёмно-тёплый «кухонный» стиль + принудительный светлый текст для любой темы браузера
 st.markdown(
     """
     <style>
     .stApp {
         background: radial-gradient(circle at top, #28201B 0%, #171311 70%);
+        color: #F6DFC8;
     }
 
     section[data-testid="stSidebar"] {
         background-color: #1E1815;
+        color: #F6DFC8;
+    }
+
+    section[data-testid="stSidebar"] * {
+        color: #F6DFC8 !important;
+    }
+
+    .stMarkdown, .stText, p, span, label, h1, h2, h3 {
+        color: #F6DFC8 !important;
     }
 
     .pizza-hero {
@@ -39,7 +48,7 @@ st.markdown(
         line-height: 1.25;
         font-style: italic;
         font-weight: 600;
-        color: #F6DFC8;
+        color: #F6DFC8 !important;
         max-width: 980px;
         margin: 0 auto 14px auto;
         text-shadow: 0 4px 18px rgba(0, 0, 0, 0.45);
@@ -48,13 +57,13 @@ st.markdown(
     .pizza-title {
         font-size: 2rem;
         font-weight: 800;
-        color: #FFF4EA;
+        color: #FFF4EA !important;
         margin: 6px 0;
     }
 
     .pizza-subtitle {
         font-size: 1rem;
-        color: #D8C3B0;
+        color: #D8C3B0 !important;
         margin: 0;
     }
 
@@ -78,7 +87,7 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-# 3. Классы (СТРОГО ПО АЛФАВИТУ, как их видит PyTorch)
+# 3. Классы (СТРОГО ПО АЛФАВИТУ)
 CLASS_NAMES = ["bbq", "cheese", "hawaiian", "margherita", "meat", "pepperoni"]
 
 CLASS_LABELS = {
@@ -100,47 +109,44 @@ CLASS_HINTS = {
 }
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-MODEL_PATH = PROJECT_ROOT / "models" / "resnet50_pizza_final.pth"
-MODEL_URL = "https://github.com"
+ONNX_PATH = PROJECT_ROOT / "models" / "resnet50_pizza.onnx"
+ONNX_DATA_PATH = PROJECT_ROOT / "models" / "resnet50_pizza.onnx.data"
+
+ONNX_URL = "https://github.com"
+ONNX_DATA_URL = "https://github.com"
 MINI_DATASET_DIR = PROJECT_ROOT / "data" / "mini_dataset"
 
 
-# 4. Загрузка модели с автоскачиванием из GitHub Releases
+def download_file(url: str, dest: Path):
+    headers = {"User-Agent": "Mozilla/5.0"}
+    response = requests.get(url, headers=headers, stream=True, timeout=60)
+    response.raise_for_status()
+    with open(dest, "wb") as f:
+        for chunk in response.iter_content(chunk_size=8192):
+            f.write(chunk)
+
+
+# 4. Загрузка ONNX модели
 @st.cache_resource
 def load_model():
-    MODEL_PATH.parent.mkdir(parents=True, exist_ok=True)
+    ONNX_PATH.parent.mkdir(parents=True, exist_ok=True)
+    if not ONNX_PATH.exists() or not ONNX_DATA_PATH.exists():
+        with st.spinner("Загружаем модель ONNX с GitHub..."):
+            download_file(ONNX_URL, ONNX_PATH)
+            download_file(ONNX_DATA_URL, ONNX_DATA_PATH)
 
-    # Если файла нет или он скачался битым (меньше 50 МБ) — удаляем и качаем заново
-    if MODEL_PATH.exists() and MODEL_PATH.stat().st_size < 50_000_000:
-        MODEL_PATH.unlink()
-
-    if not MODEL_PATH.exists():
-        with st.spinner("Скачиваем веса нейросети с GitHub (~95 МБ)..."):
-            headers = {"User-Agent": "Mozilla/5.0"}
-            response = requests.get(MODEL_URL, headers=headers, stream=True, timeout=60)
-            response.raise_for_status()
-            with open(MODEL_PATH, "wb") as f:
-                for chunk in response.iter_content(chunk_size=8192):
-                    f.write(chunk)
-
-    model = timm.create_model(
-        "resnet50", pretrained=False, num_classes=len(CLASS_NAMES)
-    )
-    state_dict = torch.load(
-        MODEL_PATH, map_location=torch.device("cpu"), weights_only=False
-    )
-    model.load_state_dict(state_dict)
-    model.eval()
-    return model
+    session = ort.InferenceSession(str(ONNX_PATH), providers=["CPUExecutionProvider"])
+    return session
 
 
-transform = transforms.Compose(
-    [
-        transforms.Resize((224, 224)),
-        transforms.ToTensor(),
-        transforms.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225]),
-    ]
-)
+def preprocess_image(image: Image.Image) -> np.ndarray:
+    img = image.resize((224, 224))
+    arr = np.asarray(img, dtype=np.float32) / 255.0
+    mean = np.array([0.485, 0.456, 0.406], dtype=np.float32)
+    std = np.array([0.229, 0.224, 0.225], dtype=np.float32)
+    arr = (arr - mean) / std
+    arr = np.transpose(arr, (2, 0, 1))  # HWC -> CHW
+    return np.expand_dims(arr, axis=0)  # NCHW
 
 
 def find_sample_images(limit: int = 3) -> list[tuple[str, Path]]:
@@ -166,17 +172,20 @@ def find_sample_images(limit: int = 3) -> list[tuple[str, Path]]:
     return samples
 
 
-def predict_top3(model, image: Image.Image) -> list[tuple[str, float]]:
-    img_tensor = transform(image).unsqueeze(0)
-    with torch.no_grad():
-        outputs = model(img_tensor)
-        probabilities = torch.nn.functional.softmax(outputs[0], dim=0)
+def predict_top3(session: ort.InferenceSession, image: Image.Image) -> list[tuple[str, float]]:
+    input_tensor = preprocess_image(image)
+    input_name = session.get_inputs()[0].name
+    logits = session.run(None, {input_name: input_tensor})[0][0]
 
-    top3_prob, top3_catid = torch.topk(probabilities, 3)
+    # Softmax через numpy
+    exp_logits = np.exp(logits - np.max(logits))
+    probabilities = exp_logits / np.sum(exp_logits)
+
+    top3_idx = np.argsort(probabilities)[::-1][:3]
     results: list[tuple[str, float]] = []
-    for prob, idx in zip(top3_prob, top3_catid):
-        raw_key = CLASS_NAMES[idx.item()]
-        results.append((CLASS_LABELS[raw_key], float(prob.item())))
+    for idx in top3_idx:
+        raw_key = CLASS_NAMES[int(idx)]
+        results.append((CLASS_LABELS[raw_key], float(probabilities[idx])))
     return results
 
 
@@ -184,7 +193,7 @@ def predict_top3(model, image: Image.Image) -> list[tuple[str, float]]:
 with st.sidebar:
     st.markdown("## 🍕 О проекте")
     st.write(
-        "Нейросеть **ResNet50** определяет тип пиццы по фотографии "
+        "Нейросеть **ResNet50 (ONNX)** определяет тип пиццы по фотографии "
         "среди 6 видов и показывает топ-3 вероятных варианта."
     )
     st.divider()
@@ -269,9 +278,9 @@ if st.session_state.selected_image is not None:
             "РАСПОЗНАТЬ", type="primary", key="btn_recognize", use_container_width=True
         ):
             with st.spinner("Анализируем фото..."):
-                model = load_model()
+                session = load_model()
                 st.session_state.last_results = predict_top3(
-                    model, st.session_state.selected_image
+                    session, st.session_state.selected_image
                 )
 
         if st.session_state.last_results:

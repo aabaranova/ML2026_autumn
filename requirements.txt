@@ -1,15 +1,5 @@
 streamlit
-torch
-torchvision
-timm
+onnxruntime
 Pillow
 numpy
-scikit-learn
-matplotlib
-seaborn
-transformers
-grad-cam
-onnx
-onnxruntime
-onnxscript
 requests
