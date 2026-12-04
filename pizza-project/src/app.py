@@ -1,4 +1,4 @@
-import urllib.request
+import requests
 from pathlib import Path
 from PIL import Image
 import streamlit as st
@@ -109,9 +109,19 @@ MINI_DATASET_DIR = PROJECT_ROOT / "data" / "mini_dataset"
 @st.cache_resource
 def load_model():
     MODEL_PATH.parent.mkdir(parents=True, exist_ok=True)
+
+    # Если файла нет или он скачался битым (меньше 50 МБ) — удаляем и качаем заново
+    if MODEL_PATH.exists() and MODEL_PATH.stat().st_size < 50_000_000:
+        MODEL_PATH.unlink()
+
     if not MODEL_PATH.exists():
-        with st.spinner("Скачиваем веса нейросети с GitHub (один раз при запуске)..."):
-            urllib.request.urlretrieve(MODEL_URL, MODEL_PATH)
+        with st.spinner("Скачиваем веса нейросети с GitHub (~95 МБ)..."):
+            headers = {"User-Agent": "Mozilla/5.0"}
+            response = requests.get(MODEL_URL, headers=headers, stream=True, timeout=60)
+            response.raise_for_status()
+            with open(MODEL_PATH, "wb") as f:
+                for chunk in response.iter_content(chunk_size=8192):
+                    f.write(chunk)
 
     model = timm.create_model(
         "resnet50", pretrained=False, num_classes=len(CLASS_NAMES)
