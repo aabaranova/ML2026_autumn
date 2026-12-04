@@ -139,7 +139,7 @@ CLASS_HINTS = {
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 ONNX_PATH = PROJECT_ROOT / "models" / "resnet50_pizza_single_v4.onnx"
 ONNX_URL = (
-    "https://github.com/aabaranova/ML2026_autumn/releases/tag/v1.0/"
+    "https://github.com/aabaranova/ML2026_autumn/releases/download/v1.0/"
     + "resnet50_pizza_single_v2.onnx"
 )
 MINI_DATASET_DIR = PROJECT_ROOT / "data" / "mini_dataset"
