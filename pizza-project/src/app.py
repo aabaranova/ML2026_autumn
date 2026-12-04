@@ -318,4 +318,4 @@ if st.session_state.selected_image is not None:
                     <div class="{card_cls}">
                         <strong>{rank}. {pretty_name}</strong> — <span>{percent:.1f}%</span>
                     </div>
-                    """
+                    """)
