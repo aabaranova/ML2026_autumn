@@ -1,0 +1,14 @@
+streamlit
+torch
+torchvision
+timm
+Pillow
+numpy
+scikit-learn
+matplotlib
+seaborn
+transformers
+grad-cam
+onnx
+onnxruntime
+onnxscript
