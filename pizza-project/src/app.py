@@ -170,7 +170,6 @@ def load_model():
         with st.spinner("Загружаем модель ONNX с GitHub (~90 МБ)..."):
             download_file(ONNX_URL, ONNX_PATH)
 
-    # Проверяем, что скачался не HTML
     with open(ONNX_PATH, "rb") as f:
         header = f.read(20)
     if b"<html" in header.lower() or b"<!doc" in header.lower():
@@ -213,12 +212,19 @@ def find_sample_images(limit: int = 3) -> list[tuple[str, Path]]:
     return samples
 
 
-def predict_top3(session: ort.InferenceSession, image: Image.Image) -> list[tuple[str, float]]:
+# ОБНОВЛЕННАЯ ФУНКЦИЯ ПРЕДСКАЗАНИЯ (возвращает результаты и Energy Score)
+def predict_top3(session: ort.InferenceSession, image: Image.Image) -> tuple[list[tuple[str, float]], float]:
     input_tensor = preprocess_image(image)
     input_name = session.get_inputs()[0].name
     logits = session.run(None, {input_name: input_tensor})[0][0]
 
-    exp_logits = np.exp(logits - np.max(logits))
+    # --- РАСЧЕТ ENERGY SCORE ДЛЯ ЗАЩИТЫ ОТ ЛОЖНЫХ СРАБАТЫВАНИЙ ---
+    max_logit = np.max(logits)
+    # Формула энергии: -log(sum(exp(logits)))
+    energy_score = -(max_logit + np.log(np.sum(np.exp(logits - max_logit))))
+    # -------------------------------------------------------------
+
+    exp_logits = np.exp(logits - max_logit)
     probabilities = exp_logits / np.sum(exp_logits)
 
     top3_idx = np.argsort(probabilities)[::-1][:3]
@@ -226,7 +232,8 @@ def predict_top3(session: ort.InferenceSession, image: Image.Image) -> list[tupl
     for idx in top3_idx:
         raw_key = CLASS_NAMES[int(idx)]
         results.append((CLASS_LABELS[raw_key], float(probabilities[idx])))
-    return results
+        
+    return results, float(energy_score)
 
 
 with st.sidebar:
@@ -261,6 +268,8 @@ if "image_caption" not in st.session_state:
     st.session_state.image_caption = ""
 if "last_results" not in st.session_state:
     st.session_state.last_results = None
+if "energy_score" not in st.session_state:
+    st.session_state.energy_score = None
 
 samples = find_sample_images(limit=3)
 if samples:
@@ -274,6 +283,7 @@ if samples:
                 st.session_state.selected_image = Image.open(path).convert("RGB")
                 st.session_state.image_caption = f"Пример — {label}"
                 st.session_state.last_results = None
+                st.session_state.energy_score = None
 
 tab_upload, tab_camera = st.tabs(["📁 Загрузить фото", "📷 Снять на камеру"])
 
@@ -287,6 +297,7 @@ with tab_upload:
         st.session_state.selected_image = Image.open(uploaded_file).convert("RGB")
         st.session_state.image_caption = f"Файл: {uploaded_file.name}"
         st.session_state.last_results = None
+        st.session_state.energy_score = None
 
 with tab_camera:
     camera_photo = st.camera_input("Наведите камеру на пиццу", key="camera_main")
@@ -294,6 +305,7 @@ with tab_camera:
         st.session_state.selected_image = Image.open(camera_photo).convert("RGB")
         st.session_state.image_caption = "Фото с камеры"
         st.session_state.last_results = None
+        st.session_state.energy_score = None
 
 st.divider()
 
@@ -314,25 +326,40 @@ if st.session_state.selected_image is not None:
         ):
             with st.spinner("Анализируем фото..."):
                 session = load_model()
-                st.session_state.last_results = predict_top3(
-                    session, st.session_state.selected_image
-                )
+                # Распаковываем результаты и энергию
+                results, energy = predict_top3(session, st.session_state.selected_image)
+                st.session_state.last_results = results
+                st.session_state.energy_score = energy
 
         if st.session_state.last_results:
-            for rank, (pretty_name, prob) in enumerate(
-                st.session_state.last_results, start=1
-            ):
-                percent = prob * 100
-                card_cls = "result-card-top" if rank == 1 else "result-card"
-                st.markdown(
-                    f"""
-                    <div class="{card_cls}">
-                        <strong>{rank}. {pretty_name}</strong> — <span>{percent:.1f}%</span>
-                    </div>
-                    """,
-                    unsafe_allow_html=True,
-                )
-                st.progress(min(max(prob, 0.0), 1.0))
+            
+            # --- БЛОК ПРОВЕРКИ "ЭТО НЕ ПИЦЦА" ---
+            # Если модель видит мусор, энергия обычно ближе к 0 или положительная.
+            # Если пиццу — энергия сильно отрицательная (например, -7.5).
+            # Если порог -3.0 пропускает котов, сделайте его строже (например, -5.0).
+            ENERGY_THRESHOLD = -3.0 
+            
+            energy = st.session_state.energy_score
+            
+            if energy is not None and energy > ENERGY_THRESHOLD:
+                st.error(f"🚫 На фото не пицца! Модель не уверена. (Score: {energy:.2f})")
+                st.write("Попробуйте загрузить другое фото.")
+            else:
+                # Если это пицца, показываем красивый результат
+                for rank, (pretty_name, prob) in enumerate(
+                    st.session_state.last_results, start=1
+                ):
+                    percent = prob * 100
+                    card_cls = "result-card-top" if rank == 1 else "result-card"
+                    st.markdown(
+                        f"""
+                        <div class="{card_cls}">
+                            <strong>{rank}. {pretty_name}</strong> — <span>{percent:.1f}%</span>
+                        </div>
+                        """,
+                        unsafe_allow_html=True,
+                    )
+                    st.progress(min(max(prob, 0.0), 1.0))
         else:
             st.markdown(
                 '<div class="result-card">Нажмите <strong>«РАСПОЗНАТЬ»</strong>, чтобы получить топ-3 класса.</div>',
