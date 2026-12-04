@@ -334,4 +334,7 @@ if st.session_state.selected_image is not None:
                 )
                 st.progress(min(max(prob, 0.0), 1.0))
         else:
-            st.info("Нажмите **«РАСПОЗНАТЬ»**, чтобы получить топ-3 класса.")
+            st.markdown(
+                '<div class="result-card">Нажмите <strong>«РАСПОЗНАТЬ»</strong>, чтобы получить топ-3 класса.</div>',
+                unsafe_allow_html=True,
+            )
