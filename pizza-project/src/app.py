@@ -5,14 +5,12 @@ import onnxruntime as ort
 from PIL import Image
 import streamlit as st
 
-# 1. Настройки страницы
 st.set_page_config(
     page_title="Определитель пицц",
     page_icon="🍕",
     layout="wide",
 )
 
-# 2. Тёмно-тёплый «кухонный» стиль (включая кнопки и загрузчик файлов)
 st.markdown(
     """
     <style>
@@ -34,7 +32,6 @@ st.markdown(
         color: #F6DFC8 !important;
     }
 
-    /* Тёмный фон для обычных кнопок (Быстрые примеры) */
     div.stButton > button:not([kind="primary"]) {
         background-color: #2A211C !important;
         border: 1px solid #4E3D33 !important;
@@ -46,7 +43,6 @@ st.markdown(
         border-color: #E6A23C !important;
     }
 
-    /* Тёмный фон для поля загрузки файлов */
     [data-testid="stFileUploaderDropzone"] {
         background-color: #261E19 !important;
         border: 1.5px dashed #5C493E !important;
@@ -111,7 +107,6 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-# 3. Классы (СТРОГО ПО АЛФАВИТУ)
 CLASS_NAMES = ["bbq", "cheese", "hawaiian", "margherita", "meat", "pepperoni"]
 
 CLASS_LABELS = {
@@ -149,7 +144,6 @@ def download_file(url: str, dest: Path):
     tmp_dest.replace(dest)
 
 
-# 4. Загрузка ONNX модели
 @st.cache_resource
 def load_model():
     ONNX_PATH.parent.mkdir(parents=True, exist_ok=True)
@@ -213,7 +207,6 @@ def predict_top3(session: ort.InferenceSession, image: Image.Image) -> list[tupl
     return results
 
 
-# --- Боковая панель ---
 with st.sidebar:
     st.markdown("## 🍕 О проекте")
     st.write(
@@ -226,7 +219,6 @@ with st.sidebar:
         st.markdown(f"- **{CLASS_LABELS[key]}** — {CLASS_HINTS[key]}")
 
 
-# --- Шапка с цитатой ---
 st.markdown(
     """
     <div class="pizza-hero">
@@ -248,7 +240,6 @@ if "image_caption" not in st.session_state:
 if "last_results" not in st.session_state:
     st.session_state.last_results = None
 
-# Кнопки с готовыми примерами
 samples = find_sample_images(limit=3)
 if samples:
     st.markdown("**Быстрые примеры:**")
@@ -262,7 +253,6 @@ if samples:
                 st.session_state.image_caption = f"Пример — {label}"
                 st.session_state.last_results = None
 
-# Вкладки: загрузка файла или камера
 tab_upload, tab_camera = st.tabs(["📁 Загрузить фото", "📷 Снять на камеру"])
 
 with tab_upload:
@@ -285,7 +275,6 @@ with tab_camera:
 
 st.divider()
 
-# Двухколоночный блок: слева фото, справа кнопка и топ-3
 if st.session_state.selected_image is not None:
     col_img, col_res = st.columns([1, 1], gap="large")
 
@@ -318,4 +307,9 @@ if st.session_state.selected_image is not None:
                     <div class="{card_cls}">
                         <strong>{rank}. {pretty_name}</strong> — <span>{percent:.1f}%</span>
                     </div>
-                    """)
+                    """,
+                    unsafe_allow_html=True,
+                )
+                st.progress(min(max(prob, 0.0), 1.0))
+        else:
+            st.info("Нажмите **«РАСПОЗНАТЬ»**, чтобы получить топ-3 класса.")
