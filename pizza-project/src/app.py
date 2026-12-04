@@ -137,7 +137,7 @@ CLASS_HINTS = {
 }
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-ONNX_PATH = PROJECT_ROOT / "models" / "resnet50_pizza_single_v3.onnx"
+ONNX_PATH = PROJECT_ROOT / "models" / "resnet50_pizza_single_v4.onnx"
 ONNX_URL = (
     "https://github.com/aabaranova/ML2026_autumn/releases/tag/v1.0/"
     + "resnet50_pizza_single_v2.onnx"
@@ -146,14 +146,18 @@ MINI_DATASET_DIR = PROJECT_ROOT / "data" / "mini_dataset"
 
 
 def download_file(url: str, dest: Path):
-    headers = {"User-Agent": "Mozilla/5.0"}
-    response = requests.get(url, headers=headers, stream=True, timeout=60)
-    response.raise_for_status()
-    tmp_dest = dest.with_suffix(".tmp")
-    with open(tmp_dest, "wb") as f:
-        for chunk in response.iter_content(chunk_size=8192):
-            f.write(chunk)
-    tmp_dest.replace(dest)
+    headers = {
+        "User-Agent": "Mozilla/5.0",
+        "Accept": "application/octet-stream",
+    }
+    with requests.get(url, headers=headers, stream=True, allow_redirects=True, timeout=120) as r:
+        r.raise_for_status()
+        tmp_dest = dest.with_suffix(".tmp")
+        with open(tmp_dest, "wb") as f:
+            for chunk in r.iter_content(chunk_size=1024 * 1024):
+                if chunk:
+                    f.write(chunk)
+        tmp_dest.replace(dest)
 
 
 @st.cache_resource
@@ -163,12 +167,18 @@ def load_model():
         ONNX_PATH.unlink()
 
     if not ONNX_PATH.exists():
-        with st.spinner("Загружаем модель ONNX с GitHub (~94 МБ)..."):
+        with st.spinner("Загружаем модель ONNX с GitHub (~90 МБ)..."):
             download_file(ONNX_URL, ONNX_PATH)
+
+    # Проверяем, что скачался не HTML
+    with open(ONNX_PATH, "rb") as f:
+        header = f.read(20)
+    if b"<html" in header.lower() or b"<!doc" in header.lower():
+        ONNX_PATH.unlink()
+        raise RuntimeError(f"GitHub вернул HTML вместо файла. Начало ответа: {header}")
 
     session = ort.InferenceSession(str(ONNX_PATH), providers=["CPUExecutionProvider"])
     return session
-
 
 def preprocess_image(image: Image.Image) -> np.ndarray:
     img = image.resize((224, 224))
