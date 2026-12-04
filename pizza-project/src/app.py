@@ -54,6 +54,15 @@ st.markdown(
         border: 1px solid #5C493E !important;
     }
 
+    [data-testid="stAlert"] {
+        background-color: #261E19 !important;
+        border: 1px solid #4E3D33 !important;
+        color: #F6DFC8 !important;
+    }
+    [data-testid="stAlert"] * {
+        color: #F6DFC8 !important;
+    }
+
     .pizza-hero {
         background-color: #261E19;
         border: 1px solid #42342B;
@@ -151,7 +160,7 @@ def load_model():
         ONNX_PATH.unlink()
 
     if not ONNX_PATH.exists():
-        with st.spinner("Загружаем модель ONNX с GitHub (~90 МБ)..."):
+        with st.spinner("Загружаем модель ONNX с GitHub (~94 МБ)..."):
             download_file(ONNX_URL, ONNX_PATH)
 
     session = ort.InferenceSession(str(ONNX_PATH), providers=["CPUExecutionProvider"])
