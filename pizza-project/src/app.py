@@ -18,20 +18,16 @@ st.markdown(
         background: radial-gradient(circle at top, #28201B 0%, #171311 70%);
         color: #F6DFC8;
     }
-
     section[data-testid="stSidebar"] {
         background-color: #1E1815;
         color: #F6DFC8;
     }
-
     section[data-testid="stSidebar"] * {
         color: #F6DFC8 !important;
     }
-
     .stMarkdown, .stText, p, span, label, h1, h2, h3 {
         color: #F6DFC8 !important;
     }
-
     div.stButton > button:not([kind="primary"]) {
         background-color: #2A211C !important;
         border: 1px solid #4E3D33 !important;
@@ -42,7 +38,6 @@ st.markdown(
         background-color: #3A2D26 !important;
         border-color: #E6A23C !important;
     }
-
     [data-testid="stFileUploaderDropzone"] {
         background-color: #261E19 !important;
         border: 1.5px dashed #5C493E !important;
@@ -53,7 +48,6 @@ st.markdown(
         color: #F6DFC8 !important;
         border: 1px solid #5C493E !important;
     }
-
     [data-testid="stAlert"] {
         background-color: #261E19 !important;
         border: 1px solid #4E3D33 !important;
@@ -62,7 +56,6 @@ st.markdown(
     [data-testid="stAlert"] * {
         color: #F6DFC8 !important;
     }
-
     .pizza-hero {
         background-color: #261E19;
         border: 1px solid #42342B;
@@ -71,7 +64,6 @@ st.markdown(
         text-align: center;
         margin-bottom: 18px;
     }
-
     .pizza-quote {
         font-size: clamp(1.75rem, 3.4vw, 2.85rem);
         line-height: 1.25;
@@ -82,20 +74,17 @@ st.markdown(
         margin: 0 auto 14px auto;
         text-shadow: 0 4px 18px rgba(0, 0, 0, 0.45);
     }
-
     .pizza-title {
         font-size: 2rem;
         font-weight: 800;
         color: #FFF4EA !important;
         margin: 6px 0;
     }
-
     .pizza-subtitle {
         font-size: 1rem;
         color: #D8C3B0 !important;
         margin: 0;
     }
-
     .result-card-top {
         background-color: #30231B;
         border: 1.5px solid #E6A23C;
@@ -103,7 +92,6 @@ st.markdown(
         padding: 12px 14px;
         margin-bottom: 10px;
     }
-
     .result-card {
         background-color: #241D19;
         border: 1px solid #3B2F28;
@@ -144,12 +132,8 @@ ONNX_URL = (
 )
 MINI_DATASET_DIR = PROJECT_ROOT / "data" / "mini_dataset"
 
-
 def download_file(url: str, dest: Path):
-    headers = {
-        "User-Agent": "Mozilla/5.0",
-        "Accept": "application/octet-stream",
-    }
+    headers = {"User-Agent": "Mozilla/5.0", "Accept": "application/octet-stream"}
     with requests.get(url, headers=headers, stream=True, allow_redirects=True, timeout=120) as r:
         r.raise_for_status()
         tmp_dest = dest.with_suffix(".tmp")
@@ -159,23 +143,19 @@ def download_file(url: str, dest: Path):
                     f.write(chunk)
         tmp_dest.replace(dest)
 
-
 @st.cache_resource
 def load_model():
     ONNX_PATH.parent.mkdir(parents=True, exist_ok=True)
     if ONNX_PATH.exists() and ONNX_PATH.stat().st_size < 50_000_000:
         ONNX_PATH.unlink()
-
     if not ONNX_PATH.exists():
         with st.spinner("Загружаем модель ONNX с GitHub (~90 МБ)..."):
             download_file(ONNX_URL, ONNX_PATH)
-
     with open(ONNX_PATH, "rb") as f:
         header = f.read(20)
     if b"<html" in header.lower() or b"<!doc" in header.lower():
         ONNX_PATH.unlink()
         raise RuntimeError(f"GitHub вернул HTML вместо файла. Начало ответа: {header}")
-
     session = ort.InferenceSession(str(ONNX_PATH), providers=["CPUExecutionProvider"])
     return session
 
@@ -188,65 +168,61 @@ def preprocess_image(image: Image.Image) -> np.ndarray:
     arr = np.transpose(arr, (2, 0, 1))
     return np.expand_dims(arr, axis=0)
 
-
 def find_sample_images(limit: int = 3) -> list[tuple[str, Path]]:
     samples: list[tuple[str, Path]] = []
     if not MINI_DATASET_DIR.exists():
         return samples
-
     exts = {".jpg", ".jpeg", ".png", ".webp"}
     for key in CLASS_NAMES:
         class_dir = MINI_DATASET_DIR / key
         if class_dir.is_dir():
-            files = sorted(
-                [
-                    p
-                    for p in class_dir.iterdir()
-                    if p.is_file() and p.suffix.lower() in exts
-                ]
-            )
+            files = sorted([p for p in class_dir.iterdir() if p.is_file() and p.suffix.lower() in exts])
             if files:
                 samples.append((CLASS_LABELS[key], files[0]))
         if len(samples) >= limit:
             break
     return samples
 
-
-# ОБНОВЛЕННАЯ ФУНКЦИЯ ПРЕДСКАЗАНИЯ (возвращает результаты и Energy Score)
 def predict_top3(session: ort.InferenceSession, image: Image.Image) -> tuple[list[tuple[str, float]], float]:
     input_tensor = preprocess_image(image)
     input_name = session.get_inputs()[0].name
     logits = session.run(None, {input_name: input_tensor})[0][0]
-
-    # --- РАСЧЕТ ENERGY SCORE ДЛЯ ЗАЩИТЫ ОТ ЛОЖНЫХ СРАБАТЫВАНИЙ ---
     max_logit = np.max(logits)
-    # Формула энергии: -log(sum(exp(logits)))
     energy_score = -(max_logit + np.log(np.sum(np.exp(logits - max_logit))))
-    # -------------------------------------------------------------
-
     exp_logits = np.exp(logits - max_logit)
     probabilities = exp_logits / np.sum(exp_logits)
-
     top3_idx = np.argsort(probabilities)[::-1][:3]
     results: list[tuple[str, float]] = []
     for idx in top3_idx:
         raw_key = CLASS_NAMES[int(idx)]
         results.append((CLASS_LABELS[raw_key], float(probabilities[idx])))
-        
     return results, float(energy_score)
+
+
+# --- ИНИЦИАЛИЗАЦИЯ ПЕРЕМЕННЫХ СЕССИИ ---
+if "selected_image" not in st.session_state:
+    st.session_state.selected_image = None
+if "image_caption" not in st.session_state:
+    st.session_state.image_caption = ""
+if "last_results" not in st.session_state:
+    st.session_state.last_results = None
+if "energy_score" not in st.session_state:
+    st.session_state.energy_score = None
+
+# Ключи для сброса загрузчика и камеры
+if "uploader_key" not in st.session_state:
+    st.session_state.uploader_key = 0
+if "camera_key" not in st.session_state:
+    st.session_state.camera_key = 0
 
 
 with st.sidebar:
     st.markdown("## 🍕 О проекте")
-    st.write(
-        "Нейросеть **ResNet50 (ONNX)** определяет тип пиццы по фотографии "
-        "среди 6 видов и показывает топ-3 вероятных варианта."
-    )
+    st.write("Нейросеть **ResNet50 (ONNX)** определяет тип пиццы по фотографии среди 6 видов.")
     st.divider()
     st.markdown("### 6 классов пиццы")
     for key in CLASS_NAMES:
         st.markdown(f"- **{CLASS_LABELS[key]}** — {CLASS_HINTS[key]}")
-
 
 st.markdown(
     """
@@ -262,36 +238,31 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-if "selected_image" not in st.session_state:
-    st.session_state.selected_image = None
-if "image_caption" not in st.session_state:
-    st.session_state.image_caption = ""
-if "last_results" not in st.session_state:
-    st.session_state.last_results = None
-if "energy_score" not in st.session_state:
-    st.session_state.energy_score = None
-
 samples = find_sample_images(limit=3)
 if samples:
     st.markdown("**Быстрые примеры:**")
     cols = st.columns(len(samples))
     for col, (label, path) in zip(cols, samples):
         with col:
-            if st.button(
-                f"Пример: {label}", key=f"sample_{label}", use_container_width=True
-            ):
+            # Если нажимаем на пример — сбрасываем загрузчик и камеру
+            if st.button(f"Пример: {label}", key=f"sample_{label}", use_container_width=True):
                 st.session_state.selected_image = Image.open(path).convert("RGB")
                 st.session_state.image_caption = f"Пример — {label}"
                 st.session_state.last_results = None
                 st.session_state.energy_score = None
+                # МАГИЯ: Меняем ключи, чтобы очистить поля загрузки
+                st.session_state.uploader_key += 1
+                st.session_state.camera_key += 1
+                st.rerun()
 
 tab_upload, tab_camera = st.tabs(["📁 Загрузить фото", "📷 Снять на камеру"])
 
 with tab_upload:
+    # Используем динамический ключ
     uploaded_file = st.file_uploader(
         "Выберите фото пиццы",
         type=["jpg", "jpeg", "png", "webp"],
-        key="uploader_main",
+        key=f"uploader_{st.session_state.uploader_key}",
     )
     if uploaded_file is not None:
         st.session_state.selected_image = Image.open(uploaded_file).convert("RGB")
@@ -300,7 +271,8 @@ with tab_upload:
         st.session_state.energy_score = None
 
 with tab_camera:
-    camera_photo = st.camera_input("Наведите камеру на пиццу", key="camera_main")
+    # Используем динамический ключ
+    camera_photo = st.camera_input("Наведите камеру на пиццу", key=f"camera_{st.session_state.camera_key}")
     if camera_photo is not None:
         st.session_state.selected_image = Image.open(camera_photo).convert("RGB")
         st.session_state.image_caption = "Фото с камеры"
@@ -321,28 +293,20 @@ if st.session_state.selected_image is not None:
 
     with col_res:
         st.markdown("### Результат")
-        if st.button(
-            "РАСПОЗНАТЬ", type="primary", key="btn_recognize", use_container_width=True
-        ):
+        if st.button("РАСПОЗНАТЬ", type="primary", key="btn_recognize", use_container_width=True):
             with st.spinner("Анализируем фото..."):
                 session = load_model()
-                # Распаковываем результаты и энергию
                 results, energy = predict_top3(session, st.session_state.selected_image)
                 st.session_state.last_results = results
                 st.session_state.energy_score = energy
 
         if st.session_state.last_results:
-            
-            # --- БЛОК ПРОВЕРКИ "ЭТО НЕ ПИЦЦА" ---
-            # Если модель видит мусор, энергия обычно ближе к 0 или положительная.
-            # Если пиццу — энергия сильно отрицательная (например, -7.5).
-            # Если порог -3.0 пропускает котов, сделайте его строже (например, -5.0).
-            ENERGY_THRESHOLD = -1.2 
+            ENERGY_THRESHOLD = -1.2
             
             energy = st.session_state.energy_score
             
             if energy is not None and energy > ENERGY_THRESHOLD:
-                # Кастомная плашка для ошибки в стиле вашего дизайна
+                # Стилизованная плашка ошибки
                 st.markdown(
                     f"""
                     <div style="background-color: #30231B; border: 1.5px solid #D9534F; border-radius: 12px; padding: 15px; margin-bottom: 15px;">
@@ -353,10 +317,7 @@ if st.session_state.selected_image is not None:
                 )
                 st.write("Попробуйте загрузить другое фото.")
             else:
-                # Если это пицца, показываем красивый результат
-                for rank, (pretty_name, prob) in enumerate(
-                    st.session_state.last_results, start=1
-                ):
+                for rank, (pretty_name, prob) in enumerate(st.session_state.last_results, start=1):
                     percent = prob * 100
                     card_cls = "result-card-top" if rank == 1 else "result-card"
                     st.markdown(
