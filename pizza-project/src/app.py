@@ -342,7 +342,15 @@ if st.session_state.selected_image is not None:
             energy = st.session_state.energy_score
             
             if energy is not None and energy > ENERGY_THRESHOLD:
-                st.error(f"🚫 На фото не пицца! Модель не уверена. (Score: {energy:.2f})")
+                # Кастомная плашка для ошибки в стиле вашего дизайна
+                st.markdown(
+                    f"""
+                    <div style="background-color: #30231B; border: 1.5px solid #D9534F; border-radius: 12px; padding: 15px; margin-bottom: 15px;">
+                        <strong style="color: #F6DFC8; font-size: 1.1em;">🚫 На фото не пицца! Модель не уверена. (Score: {energy:.2f})</strong>
+                    </div>
+                    """,
+                    unsafe_allow_html=True,
+                )
                 st.write("Попробуйте загрузить другое фото.")
             else:
                 # Если это пицца, показываем красивый результат
