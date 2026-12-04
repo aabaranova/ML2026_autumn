@@ -62,3 +62,11 @@ cd pizza-project
 pip install -r requirements.txt
 jupyter notebook
 ```
+
+### 💾 Где взять веса модели?
+
+Тяжелые веса модели (`.pth`, `.onnx`, `onnx.data`) не хранятся в основном репозитории из-за ограничений GitHub на размер файлов и исключены через `.gitignore`. Все они доступны в разделе **[Releases v1.0](https://github.com/aabaranova/ML2026_autumn/releases/tag/v1.0)**.
+
+- **Для веб-приложения (Streamlit):** Скачивать ничего не нужно! Код в `app.py` автоматически загрузит **ONNX-модель** из Releases при первом запуске.
+- **Для ноутбуков (Grad-CAM, оценка):** Скачайте файл `resnet50_pizza_final.pth` из Releases и положите его в папку `models/`, либо обучите модель заново с помощью `03_resnet50_training.ipynb`.
+- **Для локального запуска ONNX-инференса:** Скачайте из Releases файлы `resnet50_pizza_single_v2.onnx` и `resnet50_pizza.onnx.data`, положите их в папку `models/`.
