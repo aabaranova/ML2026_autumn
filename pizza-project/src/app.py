@@ -138,17 +138,14 @@ def download_file(url: str, dest: Path):
 def load_models():
     ONNX_PATH.parent.mkdir(parents=True, exist_ok=True)
     
-    # 1. Скачиваем архитектуру ONNX
     if not ONNX_PATH.exists():
         with st.spinner("Загружаем гибридную ONNX-модель..."):
             download_file("https://github.com/aabaranova/ML2026_autumn/releases/download/v1.0/hybrid_resnet50.onnx", ONNX_PATH)
             
-    # 2. Скачиваем веса (.onnx.data)
     if not ONNX_DATA_PATH.exists():
         with st.spinner("Загружаем веса модели (это займет время)..."):
             download_file("https://github.com/aabaranova/ML2026_autumn/releases/download/v1.0/hybrid_resnet50.onnx.data", ONNX_DATA_PATH)
 
-    # 3. Скачиваем CatBoost
     if not CB_PATH.exists():
         with st.spinner("Загружаем модель CatBoost..."):
             download_file("https://github.com/aabaranova/ML2026_autumn/releases/download/v1.0/catboost_pizza.cbm", CB_PATH)
@@ -192,21 +189,20 @@ def predict_hybrid(session, cb_model, image: Image.Image):
     input_tensor = preprocess_image(image)
     input_name = session.get_inputs()[0].name
     
-    # Получаем признаки (1, 2048, 7, 7) и логиты (1, 6)
+    # Получаем признаки и логиты
     features, logits = session.run(None, {input_name: input_tensor})
     
-    # --- ИСПРАВЛЕНИЕ: Делаем Global Average Pooling ---
-    # Превращаем (1, 2048, 7, 7) в (1, 2048) усредняя по 7x7
-    features = np.mean(features, axis=(2, 3))
-    # -------------------------------------------------
+    # --- ИСПРАВЛЕНИЕ: Усредняем признаки (Global Average Pooling) ---
+    # Из (1, 2048, 7, 7) делаем (1, 2048)
+    features = np.mean(features, axis=(2, 3)) 
     
     logits = logits[0]
     
-    # Считаем Energy Score для OOD детекции
+    # Считаем Energy Score
     max_logit = np.max(logits)
     energy_score = -(max_logit + np.log(np.sum(np.exp(logits - max_logit))))
     
-    # CatBoost делает предсказание (теперь features имеет правильный размер)
+    # CatBoost делает предсказание
     probabilities = cb_model.predict_proba(features)[0]
     
     top3_idx = np.argsort(probabilities)[::-1][:3]
@@ -217,9 +213,10 @@ def predict_hybrid(session, cb_model, image: Image.Image):
         
     return results, float(energy_score)
 
+
 with st.sidebar:
     st.markdown("## 🍕 О проекте")
-    st.write("Гибридная система: **ResNet50 (ONNX)** извлекает 2048 признаков, а **CatBoost** определяет тип пиццы.")
+    st.write("Гибридная система: **ResNet50 (ONNX)** извлекает 2048 признаков, а **CatBoost** определяет тип пиццы. Точность: **95.58%**.")
     st.divider()
     st.markdown("### 6 классов пиццы")
     for key in CLASS_NAMES:
@@ -258,7 +255,7 @@ if samples:
     cols = st.columns(len(samples))
     for col, (label, path) in zip(cols, samples):
         with col:
-            if st.button(f"Пример: {label}", key=f"sample_{label}", use_container_width=True):
+            if st.button(f"Пример: {label}", key=f"sample_{label}", width='stretch'):
                 st.session_state.selected_image = Image.open(path).convert("RGB")
                 st.session_state.image_caption = f"Пример — {label}"
                 st.session_state.last_results = None
@@ -298,12 +295,12 @@ if st.session_state.selected_image is not None:
         st.image(
             st.session_state.selected_image,
             caption=st.session_state.image_caption or "Выбранное фото",
-            use_container_width=True,
+            width='stretch',
         )
 
     with col_res:
         st.markdown("### Результат")
-        if st.button("РАСПОЗНАТЬ", type="primary", key="btn_recognize", use_container_width=True):
+        if st.button("РАСПОЗНАТЬ", type="primary", key="btn_recognize", width='stretch'):
             with st.spinner("Гибридная модель анализирует фото..."):
                 session, cb_model = load_models()
                 results, energy = predict_hybrid(session, cb_model, st.session_state.selected_image)
