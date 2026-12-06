@@ -192,15 +192,21 @@ def predict_hybrid(session, cb_model, image: Image.Image):
     input_tensor = preprocess_image(image)
     input_name = session.get_inputs()[0].name
     
-    # Получаем признаки (2048) и логиты (6)
+    # Получаем признаки (1, 2048, 7, 7) и логиты (1, 6)
     features, logits = session.run(None, {input_name: input_tensor})
+    
+    # --- ИСПРАВЛЕНИЕ: Делаем Global Average Pooling ---
+    # Превращаем (1, 2048, 7, 7) в (1, 2048) усредняя по 7x7
+    features = np.mean(features, axis=(2, 3))
+    # -------------------------------------------------
+    
     logits = logits[0]
     
     # Считаем Energy Score для OOD детекции
     max_logit = np.max(logits)
     energy_score = -(max_logit + np.log(np.sum(np.exp(logits - max_logit))))
     
-    # CatBoost делает предсказание
+    # CatBoost делает предсказание (теперь features имеет правильный размер)
     probabilities = cb_model.predict_proba(features)[0]
     
     top3_idx = np.argsort(probabilities)[::-1][:3]
@@ -210,7 +216,6 @@ def predict_hybrid(session, cb_model, image: Image.Image):
         results.append((CLASS_LABELS[raw_key], float(probabilities[idx])))
         
     return results, float(energy_score)
-
 
 with st.sidebar:
     st.markdown("## 🍕 О проекте")
