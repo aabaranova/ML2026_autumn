@@ -10,3 +10,6 @@ __pycache__/
 *.onnx
 *.onnx.data
 *.zip
+catboost_info/
+*.tsv
+catboost_training.json

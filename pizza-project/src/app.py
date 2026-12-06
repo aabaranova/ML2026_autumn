@@ -2,6 +2,7 @@ import requests
 from pathlib import Path
 import numpy as np
 import onnxruntime as ort
+import catboost as cb
 from PIL import Image
 import streamlit as st
 
@@ -47,14 +48,6 @@ st.markdown(
         background-color: #382B24 !important;
         color: #F6DFC8 !important;
         border: 1px solid #5C493E !important;
-    }
-    [data-testid="stAlert"] {
-        background-color: #261E19 !important;
-        border: 1px solid #4E3D33 !important;
-        color: #F6DFC8 !important;
-    }
-    [data-testid="stAlert"] * {
-        color: #F6DFC8 !important;
     }
     .pizza-hero {
         background-color: #261E19;
@@ -125,11 +118,9 @@ CLASS_HINTS = {
 }
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-ONNX_PATH = PROJECT_ROOT / "models" / "resnet50_pizza_single_v4.onnx"
-ONNX_URL = (
-    "https://github.com/aabaranova/ML2026_autumn/releases/download/v1.0/"
-    + "resnet50_pizza_single_v2.onnx"
-)
+ONNX_PATH = PROJECT_ROOT / "models" / "hybrid_resnet50.onnx"
+ONNX_DATA_PATH = PROJECT_ROOT / "models" / "hybrid_resnet50.onnx.data"
+CB_PATH = PROJECT_ROOT / "models" / "catboost_pizza.cbm"
 MINI_DATASET_DIR = PROJECT_ROOT / "data" / "mini_dataset"
 
 def download_file(url: str, dest: Path):
@@ -144,20 +135,34 @@ def download_file(url: str, dest: Path):
         tmp_dest.replace(dest)
 
 @st.cache_resource
-def load_model():
+def load_models():
     ONNX_PATH.parent.mkdir(parents=True, exist_ok=True)
-    if ONNX_PATH.exists() and ONNX_PATH.stat().st_size < 50_000_000:
-        ONNX_PATH.unlink()
+    
+    # 1. Скачиваем архитектуру ONNX
     if not ONNX_PATH.exists():
-        with st.spinner("Загружаем модель ONNX с GitHub (~90 МБ)..."):
-            download_file(ONNX_URL, ONNX_PATH)
-    with open(ONNX_PATH, "rb") as f:
-        header = f.read(20)
-    if b"<html" in header.lower() or b"<!doc" in header.lower():
-        ONNX_PATH.unlink()
-        raise RuntimeError(f"GitHub вернул HTML вместо файла. Начало ответа: {header}")
+        with st.spinner("Загружаем гибридную ONNX-модель..."):
+            download_file("https://github.com/aabaranova/ML2026_autumn/releases/download/v1.0/hybrid_resnet50.onnx", ONNX_PATH)
+            
+    # 2. Скачиваем веса (.onnx.data)
+    if not ONNX_DATA_PATH.exists():
+        with st.spinner("Загружаем веса модели (это займет время)..."):
+            download_file("https://github.com/aabaranova/ML2026_autumn/releases/download/v1.0/hybrid_resnet50.onnx.data", ONNX_DATA_PATH)
+
+    # 3. Скачиваем CatBoost
+    if not CB_PATH.exists():
+        with st.spinner("Загружаем модель CatBoost..."):
+            download_file("https://github.com/aabaranova/ML2026_autumn/releases/download/v1.0/catboost_pizza.cbm", CB_PATH)
+
     session = ort.InferenceSession(str(ONNX_PATH), providers=["CPUExecutionProvider"])
-    return session
+    
+    if not CB_PATH.exists():
+        st.error("Файл CatBoost не найден!")
+        st.stop()
+        
+    cb_model = cb.CatBoostClassifier()
+    cb_model.load_model(str(CB_PATH))
+    
+    return session, cb_model
 
 def preprocess_image(image: Image.Image) -> np.ndarray:
     img = image.resize((224, 224))
@@ -169,7 +174,7 @@ def preprocess_image(image: Image.Image) -> np.ndarray:
     return np.expand_dims(arr, axis=0)
 
 def find_sample_images(limit: int = 3) -> list[tuple[str, Path]]:
-    samples: list[tuple[str, Path]] = []
+    samples = []
     if not MINI_DATASET_DIR.exists():
         return samples
     exts = {".jpg", ".jpeg", ".png", ".webp"}
@@ -183,42 +188,33 @@ def find_sample_images(limit: int = 3) -> list[tuple[str, Path]]:
             break
     return samples
 
-def predict_top3(session: ort.InferenceSession, image: Image.Image) -> tuple[list[tuple[str, float]], float]:
+def predict_hybrid(session, cb_model, image: Image.Image):
     input_tensor = preprocess_image(image)
     input_name = session.get_inputs()[0].name
-    logits = session.run(None, {input_name: input_tensor})[0][0]
+    
+    # Получаем признаки (2048) и логиты (6)
+    features, logits = session.run(None, {input_name: input_tensor})
+    logits = logits[0]
+    
+    # Считаем Energy Score для OOD детекции
     max_logit = np.max(logits)
     energy_score = -(max_logit + np.log(np.sum(np.exp(logits - max_logit))))
-    exp_logits = np.exp(logits - max_logit)
-    probabilities = exp_logits / np.sum(exp_logits)
+    
+    # CatBoost делает предсказание
+    probabilities = cb_model.predict_proba(features)[0]
+    
     top3_idx = np.argsort(probabilities)[::-1][:3]
-    results: list[tuple[str, float]] = []
+    results = []
     for idx in top3_idx:
         raw_key = CLASS_NAMES[int(idx)]
         results.append((CLASS_LABELS[raw_key], float(probabilities[idx])))
+        
     return results, float(energy_score)
-
-
-# --- ИНИЦИАЛИЗАЦИЯ ПЕРЕМЕННЫХ СЕССИИ ---
-if "selected_image" not in st.session_state:
-    st.session_state.selected_image = None
-if "image_caption" not in st.session_state:
-    st.session_state.image_caption = ""
-if "last_results" not in st.session_state:
-    st.session_state.last_results = None
-if "energy_score" not in st.session_state:
-    st.session_state.energy_score = None
-
-# Ключи для сброса загрузчика и камеры
-if "uploader_key" not in st.session_state:
-    st.session_state.uploader_key = 0
-if "camera_key" not in st.session_state:
-    st.session_state.camera_key = 0
 
 
 with st.sidebar:
     st.markdown("## 🍕 О проекте")
-    st.write("Нейросеть **ResNet50 (ONNX)** определяет тип пиццы по фотографии среди 6 видов.")
+    st.write("Гибридная система: **ResNet50 (ONNX)** извлекает 2048 признаков, а **CatBoost** определяет тип пиццы.")
     st.divider()
     st.markdown("### 6 классов пиццы")
     for key in CLASS_NAMES:
@@ -238,19 +234,30 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
+if "selected_image" not in st.session_state:
+    st.session_state.selected_image = None
+if "image_caption" not in st.session_state:
+    st.session_state.image_caption = ""
+if "last_results" not in st.session_state:
+    st.session_state.last_results = None
+if "energy_score" not in st.session_state:
+    st.session_state.energy_score = None
+if "uploader_key" not in st.session_state:
+    st.session_state.uploader_key = 0
+if "camera_key" not in st.session_state:
+    st.session_state.camera_key = 0
+
 samples = find_sample_images(limit=3)
 if samples:
     st.markdown("**Быстрые примеры:**")
     cols = st.columns(len(samples))
     for col, (label, path) in zip(cols, samples):
         with col:
-            # Если нажимаем на пример — сбрасываем загрузчик и камеру
             if st.button(f"Пример: {label}", key=f"sample_{label}", use_container_width=True):
                 st.session_state.selected_image = Image.open(path).convert("RGB")
                 st.session_state.image_caption = f"Пример — {label}"
                 st.session_state.last_results = None
                 st.session_state.energy_score = None
-                # МАГИЯ: Меняем ключи, чтобы очистить поля загрузки
                 st.session_state.uploader_key += 1
                 st.session_state.camera_key += 1
                 st.rerun()
@@ -258,11 +265,10 @@ if samples:
 tab_upload, tab_camera = st.tabs(["📁 Загрузить фото", "📷 Снять на камеру"])
 
 with tab_upload:
-    # Используем динамический ключ
     uploaded_file = st.file_uploader(
         "Выберите фото пиццы",
         type=["jpg", "jpeg", "png", "webp"],
-        key=f"uploader_{st.session_state.uploader_key}",
+        key=f"up_{st.session_state.uploader_key}",
     )
     if uploaded_file is not None:
         st.session_state.selected_image = Image.open(uploaded_file).convert("RGB")
@@ -271,8 +277,7 @@ with tab_upload:
         st.session_state.energy_score = None
 
 with tab_camera:
-    # Используем динамический ключ
-    camera_photo = st.camera_input("Наведите камеру на пиццу", key=f"camera_{st.session_state.camera_key}")
+    camera_photo = st.camera_input("Наведите камеру на пиццу", key=f"cam_{st.session_state.camera_key}")
     if camera_photo is not None:
         st.session_state.selected_image = Image.open(camera_photo).convert("RGB")
         st.session_state.image_caption = "Фото с камеры"
@@ -294,9 +299,9 @@ if st.session_state.selected_image is not None:
     with col_res:
         st.markdown("### Результат")
         if st.button("РАСПОЗНАТЬ", type="primary", key="btn_recognize", use_container_width=True):
-            with st.spinner("Анализируем фото..."):
-                session = load_model()
-                results, energy = predict_top3(session, st.session_state.selected_image)
+            with st.spinner("Гибридная модель анализирует фото..."):
+                session, cb_model = load_models()
+                results, energy = predict_hybrid(session, cb_model, st.session_state.selected_image)
                 st.session_state.last_results = results
                 st.session_state.energy_score = energy
 
@@ -306,7 +311,6 @@ if st.session_state.selected_image is not None:
             energy = st.session_state.energy_score
             
             if energy is not None and energy > ENERGY_THRESHOLD:
-                # Стилизованная плашка ошибки
                 st.markdown(
                     f"""
                     <div style="background-color: #30231B; border: 1.5px solid #D9534F; border-radius: 12px; padding: 15px; margin-bottom: 15px;">

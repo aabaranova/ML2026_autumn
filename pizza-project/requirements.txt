@@ -13,3 +13,4 @@ onnx
 onnxruntime
 onnxscript
 requests
+catboost
