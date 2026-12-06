@@ -189,16 +189,14 @@ def predict_hybrid(session, cb_model, image: Image.Image):
     input_tensor = preprocess_image(image)
     input_name = session.get_inputs()[0].name
     
-    # Получаем признаки и логиты
     features, logits = session.run(None, {input_name: input_tensor})
     
-    # --- ИСПРАВЛЕНИЕ: Усредняем признаки (Global Average Pooling) ---
-    # Из (1, 2048, 7, 7) делаем (1, 2048)
+    # Усредняем признаки для CatBoost (Global Average Pooling)
     features = np.mean(features, axis=(2, 3)) 
     
     logits = logits[0]
     
-    # Считаем Energy Score
+    # Считаем Energy Score для OOD детекции
     max_logit = np.max(logits)
     energy_score = -(max_logit + np.log(np.sum(np.exp(logits - max_logit))))
     
@@ -308,15 +306,17 @@ if st.session_state.selected_image is not None:
                 st.session_state.energy_score = energy
 
         if st.session_state.last_results:
-            ENERGY_THRESHOLD = -1.2
+            # Берем уверенность топ-1 класса от CatBoost
+            max_prob = st.session_state.last_results[0][1]
             
-            energy = st.session_state.energy_score
+            # Понизили порог до 40%, чтобы пропускать спорные пиццы (как Барбекю 51%), но блокировать котов (34%)
+            PROB_THRESHOLD = 0.40 
             
-            if energy is not None and energy > ENERGY_THRESHOLD:
+            if max_prob < PROB_THRESHOLD:
                 st.markdown(
                     f"""
                     <div style="background-color: #30231B; border: 1.5px solid #D9534F; border-radius: 12px; padding: 15px; margin-bottom: 15px;">
-                        <strong style="color: #F6DFC8; font-size: 1.1em;">🚫 На фото не пицца! Модель не уверена. (Score: {energy:.2f})</strong>
+                        <strong style="color: #F6DFC8; font-size: 1.1em;">🚫 На фото не пицца! Модель не уверена. (Уверенность: {max_prob*100:.1f}%)</strong>
                     </div>
                     """,
                     unsafe_allow_html=True,
