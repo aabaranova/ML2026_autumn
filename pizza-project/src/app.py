@@ -309,8 +309,8 @@ if st.session_state.selected_image is not None:
             # Берем уверенность топ-1 класса от CatBoost
             max_prob = st.session_state.last_results[0][1]
             
-            # Понизили порог до 40%, чтобы пропускать спорные пиццы (как Барбекю 51%), но блокировать котов (34%)
-            PROB_THRESHOLD = 0.40 
+            # Понизили порог до 45%, чтобы пропускать спорные пиццы (как Барбекю 51%), но блокировать котов (34%)
+            PROB_THRESHOLD = 0.45
             
             if max_prob < PROB_THRESHOLD:
                 st.markdown(
